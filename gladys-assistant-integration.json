@@ -1,177 +1,307 @@
 {
   "manifest_version": 1,
-  "type": "device",
-  "name": "Demo Devices Template",
+  "type": "provider",
+  "name": "Obsidian",
   "description": {
-    "en": "Starter template showing sensors, a switch, a dimmable light and a smart plug.",
-    "fr": "Template de démarrage : capteurs, interrupteur, lampe variable et prise connectée."
+    "en": "Unofficial: today's Obsidian note on the dashboard, add text to a note from scenes.",
+    "fr": "Non officiel : la note Obsidian du jour au tableau de bord, ajout de texte depuis les scènes."
   },
-  "version": "1.0.0",
-  "docker_image": "ghcr.io/gladysassistant/integration-template-js:1.0.0",
+  "version": "0.1.0",
+  "docker_image": "ghcr.io/lm1lc3n7/gladys-obsidian:0.1.0",
   "gladys_version": ">=5.1.0",
-  "cover_image": "https://raw.githubusercontent.com/GladysAssistant/integration-template-js/master/cover.png",
-  "categories": ["lighting", "security", "environment"],
-  "transports": ["local", "cloud"],
+  "cover_image": "https://raw.githubusercontent.com/LM1LC3N7/gladys-obsidian/main/cover.png",
+  "categories": ["services"],
+  "transports": ["local"],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
+      "label": {
+        "en": "Obsidian through the Local REST API plugin",
+        "fr": "Obsidian par le plugin Local REST API"
+      },
       "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+        "en": "Unofficial connector, not affiliated with Obsidian. Never tested with a real Obsidian: built from the documentation of the plugin. Install the community plugin \"Local REST API\" in Obsidian (and \"Local REST API - Periodic Notes\" for the daily note), then in its settings let it listen on an address of your network (by default it only answers the PC itself). Gladys talks to it in HTTPS on your network only; the certificate of the plugin is pinned the first time and nothing is written outside the note you choose here. Obsidian must be open on that PC.",
+        "fr": "Connecteur non officiel, sans lien avec Obsidian. Jamais testé avec un vrai Obsidian : construit d'après la documentation du plugin. Installez le plugin communautaire « Local REST API » dans Obsidian (et « Local REST API - Periodic Notes » pour la note du jour), puis dans ses réglages faites-le écouter sur une adresse de votre réseau (par défaut il ne répond qu'au PC lui-même). Gladys lui parle en HTTPS sur votre réseau uniquement ; le certificat du plugin est épinglé la première fois et rien n'est écrit hors de la note choisie ici. Obsidian doit être ouvert sur ce PC."
       },
       "links": [
         {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
+          "url": "https://github.com/coddingtonbear/obsidian-local-rest-api",
+          "label": {
+            "en": "The Local REST API plugin",
+            "fr": "Le plugin Local REST API"
+          }
+        },
+        {
+          "url": "https://github.com/LM1LC3N7/gladys-obsidian/blob/main/docs/fr.md",
+          "label": {
+            "en": "Guide (French)",
+            "fr": "Guide (français)"
+          }
+        },
+        {
+          "url": "https://github.com/LM1LC3N7/gladys-obsidian/blob/main/docs/en.md",
+          "label": {
+            "en": "Guide (English)",
+            "fr": "Guide (anglais)"
+          }
         }
       ]
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
+      "key": "host",
+      "type": "string",
+      "label": {
+        "en": "Address of the PC running Obsidian",
+        "fr": "Adresse du PC où tourne Obsidian"
       },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
-      "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
+      "description": {
+        "en": "Its IP address or name on your network, e.g. 192.168.1.20.",
+        "fr": "Son adresse IP ou son nom sur votre réseau, par ex. 192.168.1.20."
+      },
+      "placeholder": {
+        "en": "192.168.1.20",
+        "fr": "192.168.1.20"
+      },
+      "required": true
     },
     {
-      "key": "longitude",
+      "key": "port",
       "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
-      "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
+      "label": {
+        "en": "HTTPS port of the plugin",
+        "fr": "Port HTTPS du plugin"
       },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "key": "unit",
-      "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
+      "description": {
+        "en": "27124 unless you changed it in the settings of the plugin.",
+        "fr": "27124 sauf si vous l'avez changé dans les réglages du plugin."
+      },
       "required": false,
-      "default": "celsius",
+      "default": 27124,
+      "min": 1,
+      "max": 65535
+    },
+    {
+      "key": "api_key",
+      "type": "secret",
+      "label": {
+        "en": "API key of the plugin",
+        "fr": "Clé d'API du plugin"
+      },
+      "description": {
+        "en": "Obsidian: Settings > Local REST API > API key. Kept by Gladys in its database, never shown again, sent only to the plugin, after its certificate was checked.",
+        "fr": "Obsidian : Paramètres > Local REST API > clé d'API. Gardée par Gladys dans sa base, jamais réaffichée, envoyée seulement au plugin, après vérification de son certificat."
+      },
+      "required": true
+    },
+    {
+      "key": "note_path",
+      "type": "string",
+      "label": {
+        "en": "Note for the appends",
+        "fr": "Note des ajouts"
+      },
+      "description": {
+        "en": "The only note the integration writes to, as a path in your vault ending in .md, e.g. Inbox/Gladys.md. It must already exist (never created). Empty: no append.",
+        "fr": "La seule note où l'intégration écrit, en chemin dans votre coffre terminé par .md, par ex. Inbox/Gladys.md. Elle doit déjà exister (jamais créée). Vide : aucun ajout."
+      },
+      "placeholder": {
+        "en": "Inbox/Gladys.md",
+        "fr": "Inbox/Gladys.md"
+      },
+      "required": false
+    },
+    {
+      "key": "append_format",
+      "type": "select",
+      "label": {
+        "en": "Appended text",
+        "fr": "Texte ajouté"
+      },
+      "description": {
+        "en": "How each appended text is written at the end of the note.",
+        "fr": "La forme de chaque texte ajouté à la fin de la note."
+      },
+      "required": false,
+      "default": "bullet",
       "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
+        {
+          "value": "bullet",
+          "label": {
+            "en": "List item (- text)",
+            "fr": "Élément de liste (- texte)"
+          }
+        },
+        {
+          "value": "task",
+          "label": {
+            "en": "Task (- [ ] text)",
+            "fr": "Tâche (- [ ] texte)"
+          }
+        },
+        {
+          "value": "line",
+          "label": {
+            "en": "Plain line",
+            "fr": "Ligne simple"
+          }
+        }
       ]
     },
     {
-      "key": "poll_frequency",
+      "key": "max_appends_per_day",
       "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
+      "label": {
+        "en": "Appends per 24 hours at most",
+        "fr": "Ajouts par 24 heures au plus"
+      },
       "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
+        "en": "A scene in a loop cannot fill your note: beyond this, over a sliding 24 hours, appends are refused.",
+        "fr": "Une scène qui boucle ne peut pas remplir votre note : au-delà, sur 24 heures glissantes, les ajouts sont refusés."
       },
       "required": false,
-      "default": 300,
-      "min": 60,
-      "max": 3600
+      "default": 50,
+      "min": 1,
+      "max": 500
+    },
+    {
+      "key": "cert_fingerprint",
+      "type": "string",
+      "label": {
+        "en": "Certificate fingerprint (optional)",
+        "fr": "Empreinte du certificat (facultatif)"
+      },
+      "description": {
+        "en": "SHA-256 fingerprint of the certificate authority of the plugin (the obsidian-local-rest-api.crt file it serves). Empty: trusted the first time, then only that one. Type the new one here after regenerating the certificate in Obsidian (the status shows it).",
+        "fr": "Empreinte SHA-256 de l'autorité de certificat du plugin (le fichier obsidian-local-rest-api.crt qu'il sert). Vide : approuvée la première fois, puis seulement celle-là. Saisissez ici la nouvelle après avoir régénéré le certificat dans Obsidian (le statut l'affiche)."
+      },
+      "required": false
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
-      "timeout_seconds": 30
-    },
-    {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ]
-    }
-  ],
-  "scene_triggers": [
-    {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
-      "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+      "key": "test_connection",
+      "timeout_seconds": 20,
+      "label": {
+        "en": "Test the connection",
+        "fr": "Tester la connexion"
       },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
-        },
-        {
-          "key": "target",
-          "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
-          "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
-          ]
-        }
-      ],
-      "variables": [
-        {
-          "key": "target",
-          "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
-        }
-      ]
+      "description": {
+        "en": "Checks the certificate and the API key (saved configuration), whether the note for the appends exists and today's daily note. Writes nothing. A success lets a refused key be used again.",
+        "fr": "Vérifie le certificat et la clé d'API (configuration enregistrée), l'existence de la note des ajouts et la note du jour. N'écrit rien. Un succès permet de réutiliser une clé refusée."
+      }
     }
   ],
   "scene_actions": [
     {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
+      "key": "append_to_note",
+      "timeout_seconds": 20,
+      "label": {
+        "en": "Add text to the Obsidian note",
+        "fr": "Ajouter du texte à la note Obsidian"
       },
-      "timeout_seconds": 15,
+      "description": {
+        "en": "Adds the text at the end of the note chosen in the configuration (2000 characters at most, counted in the cap per 24 hours). Fails when nothing was written; a text sent without confirmation is never sent again.",
+        "fr": "Ajoute le texte à la fin de la note choisie dans la configuration (2000 caractères au plus, compté dans le plafond par 24 heures). Échoue si rien n'a été écrit ; un texte envoyé sans confirmation n'est jamais renvoyé."
+      },
       "fields": [
         {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
+          "key": "text",
+          "type": "string",
+          "label": {
+            "en": "Text",
+            "fr": "Texte"
+          },
           "required": true
         }
       ],
       "outputs": [
         {
-          "key": "signalled",
+          "key": "status",
+          "type": "string",
+          "label": {
+            "en": "Result (appended or unconfirmed)",
+            "fr": "Résultat (appended ou unconfirmed)"
+          }
+        },
+        {
+          "key": "remaining_today",
+          "type": "number",
+          "label": {
+            "en": "Appends left over 24 hours",
+            "fr": "Ajouts restants sur 24 heures"
+          }
+        }
+      ]
+    },
+    {
+      "key": "get_daily_note",
+      "timeout_seconds": 20,
+      "label": {
+        "en": "Read today's Obsidian note",
+        "fr": "Lire la note Obsidian du jour"
+      },
+      "description": {
+        "en": "Reads today's daily note (never creates it): its text and its open tasks. Needs the plugin \"Local REST API - Periodic Notes\".",
+        "fr": "Lit la note quotidienne du jour (sans jamais la créer) : son texte et ses tâches ouvertes. Nécessite le plugin « Local REST API - Periodic Notes »."
+      },
+      "outputs": [
+        {
+          "key": "exists",
           "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
+          "label": {
+            "en": "Today's note exists",
+            "fr": "La note du jour existe"
+          }
+        },
+        {
+          "key": "path",
+          "type": "string",
+          "label": {
+            "en": "Path of the note",
+            "fr": "Chemin de la note"
+          }
+        },
+        {
+          "key": "content",
+          "type": "string",
+          "label": {
+            "en": "Text (without front matter, 2000 characters at most)",
+            "fr": "Texte (sans en-tête YAML, 2000 caractères au plus)"
+          }
+        },
+        {
+          "key": "open_tasks",
+          "type": "number",
+          "label": {
+            "en": "Open tasks",
+            "fr": "Tâches ouvertes"
+          }
+        },
+        {
+          "key": "next_task",
+          "type": "string",
+          "label": {
+            "en": "First open task",
+            "fr": "Première tâche ouverte"
+          }
         }
       ]
     }
   ],
   "widgets": [
     {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
+      "key": "daily_note",
+      "label": {
+        "en": "Obsidian daily note",
+        "fr": "Note Obsidian du jour"
       },
-      "icon": "activity",
-      "action_timeout_seconds": 15
+      "description": {
+        "en": "Today's note: open tasks, text, and a form to add text to the chosen note.",
+        "fr": "La note du jour : tâches ouvertes, texte, et un formulaire d'ajout à la note choisie."
+      },
+      "icon": "book-open",
+      "action_timeout_seconds": 20
     }
   ]
 }

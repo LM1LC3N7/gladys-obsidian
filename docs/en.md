@@ -1,61 +1,93 @@
-# Demo Devices Template
+# Obsidian for Gladys Assistant (unofficial)
 
-This is the user documentation of the integration. Gladys re-hosts this file
-and shows a permanent **Documentation** link to it in the Configuration screen
-(in the user's language, with English as the fallback) — it is when
-configuring that the user needs it most. Keep the short onboarding hints in
-the `section` blocks of the manifest `config_schema`; put the long
-step-by-step (screenshots, troubleshooting…) here.
+Today's daily note of your Obsidian vault on the Gladys dashboard, and text added to a note you choose,
+from your scenes. Unofficial connector, not affiliated with Obsidian.
 
-## What you get
+Obsidian and its logo are trademarks of Dynalist Inc.; unofficial integration, not affiliated with nor
+endorsed by Dynalist Inc.
 
-Six demo devices show up after installation: a weather station (real data
-from Open-Meteo), a switch, a dimmable light, a smart plug with power
-metering, a motion sensor and a camera.
+> **Never tested with a real Obsidian.** Built from the documentation of the Local REST API plugin and
+> tested against fake servers made from it. Your feedback is welcome on the forum.
 
-## Configuration
+## What you need
 
-1. Open the **Configuration** tab of the integration.
-2. Set the **latitude** and **longitude** the demo weather station should
-   observe (they default to Paris), and pick your temperature unit.
-   The **refresh interval** sets how often the weather station and the
-   plug's power are read: every 5 minutes by default, every minute at most.
-3. Save: the devices appear in the **Discovery** tab, ready to be added.
+- Obsidian **desktop**, open on a PC of your network (the plugin only runs while Obsidian is open).
+- The community plugin **Local REST API** (version 5.6 or later), enabled.
+- For the daily note: the community plugin **Local REST API - Periodic Notes**, and the core plugin
+  "Daily notes" (or the community plugin "Periodic Notes") configured.
 
-The **Prefer the local connection** toggle drives the demo plug: it reports
-the channel it actually uses as a badge (local or cloud), with an orange dot
-when it runs degraded (local refused, cloud fallback).
+## Setting up the plugin
 
-## Actions
+1. Obsidian → Settings → Community plugins → Browse: install and enable "Local REST API" (and "Local REST
+   API - Periodic Notes").
+2. Settings → Local REST API: copy the **API key**.
+3. By default the plugin only answers the PC itself (127.0.0.1). In its advanced settings, set the
+   **binding host** to `0.0.0.0` (or the IP of the PC) so that Gladys can reach it, and keep the HTTPS
+   port (27124). Allow that port in the firewall of the PC for your local network only.
+4. Leave the insecure HTTP server off: the integration only speaks HTTPS.
 
-- **Test the weather provider** — performs a live request to Open-Meteo and
-  shows the current temperature and humidity under the button.
-- **Identify a device** — pick one of your devices in the list and it will
-  signal itself (the demo light "blinks" in the logs).
+## Configuration in Gladys
 
-## Scenes
+| Field                              | What to put                                                                                                                                    |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Address of the PC running Obsidian | Its IP on your network, e.g. `192.168.1.20`                                                                                                    |
+| HTTPS port of the plugin           | 27124 unless changed                                                                                                                           |
+| API key of the plugin              | The key copied in step 2. Kept by Gladys in its database, never shown again, sent only to the plugin, after its certificate was checked        |
+| Note for the appends               | The only note the integration writes to, e.g. `Inbox/Gladys.md`. It must already exist: the integration never creates a note. Empty: no append |
+| Appended text                      | List item (`- text`), task (`- [ ] text`) or plain line                                                                                        |
+| Appends per 24 hours at most       | 50 by default (1 to 500), over a sliding 24 hours                                                                                              |
+| Certificate fingerprint (optional) | See "The certificate" below                                                                                                                    |
 
-The integration adds its own cards to the scene editor (Gladys 5.1 or
-later), under the **Integrations** category:
+Then click **Test the connection**: it checks the certificate, the key, the note for the appends and
+today's daily note, and writes nothing.
 
-- **Motion detected** (trigger) — starts the scene when a demo motion sensor
-  sees something move. Optionally pick the sensor and what moved (person,
-  animal); left empty, any detection matches. The following actions can
-  read what moved with `{{triggerEvent.data.target}}`.
-- **Identify a device** (action) — makes the chosen device signal itself.
-  It returns whether the device could signal itself, so the following
-  actions can depend on it.
+## The certificate
 
-## Dashboard
+The plugin makes its own certificate authority on your PC. The first time, the integration reads that
+authority from the plugin (without sending the key), checks that the certificate of the connection is
+signed by it, and keeps it in its `/data` folder. From then on, the key is only sent on a connection
+that this authority verifies; a yearly renewal of the plugin's certificate keeps working.
 
-Add the **Demo status** widget to a dashboard: it shows the live
-temperature of the weather station and the power of the office plug, the
-connection the plug currently uses (orange when degraded) and the observed
-location. Its **Identify the light** button makes the demo light signal
-itself.
+If you regenerate the certificate in Obsidian (or point Gladys at another PC), the integration refuses
+it and shows the SHA-256 fingerprint of the new authority in its status: check it, then type it in
+**Certificate fingerprint** to accept it. You can also type it before the first connection to accept
+nothing else. If `/data` is ever damaged, the authority is not accepted again on its own either: type its
+fingerprint.
+
+## Dashboard widget "Obsidian daily note"
+
+Today's note: its title, the count of open and done tasks, its text (without the front matter) and its open
+tasks (`- [ ]`, ten rows at most: beyond, nine and the count of the others). When a note is chosen for the appends, an **Add to note** button opens a form
+(Gladys 5.2 or later) that adds a line to that note. Displaying the widget writes nothing; a daily note
+not yet created is shown as missing, never created. A reading younger than a minute is reused (an append
+through Gladys reads it again).
+
+## Scene actions
+
+- **Add text to the Obsidian note**: adds the text at the end of the note of the configuration (2000
+  characters at most, line breaks turned into spaces for a list item or a task). Outputs `status`
+  (`appended`, or `unconfirmed` when the text was sent without an answer: it may have been written, and
+  it is not sent again) and `remaining_today`. The action fails when nothing was written: note missing,
+  cap reached, Obsidian unreachable, key refused.
+- **Read today's Obsidian note**: outputs `exists`, `path`, `content` (2000 characters at most),
+  `open_tasks` and `next_task`. When today's note does not exist yet, `exists` is false and the others are
+  empty. Needs the Periodic Notes extension.
+
+## Limits and protections
+
+- **Cap**: each append is counted before it leaves and kept in `/data`; beyond the cap over a sliding 24
+  hours, appends are refused. While `/data` cannot keep the count (unreadable, slower than 1 s, write
+  failing), 2 appends per 24 hours at most; after a damaged `/data`, the same for 24 hours.
+- **Refused key**: when the plugin says the key is wrong, nothing more is sent with it, even after a
+  restart, until you save another key or the test button succeeds.
+- **Pause**: if the plugin asks to wait (too many wrong keys from this address), every call waits the
+  time it gives (1 minute to 6 hours), even across a restart.
+- In the background, the integration only checks the status of the plugin every 5 minutes (not while
+  the key is refused or the certificate waits for you).
 
 ## Troubleshooting
 
-The integration logs everything it does: check the integration logs from the
-Gladys UI (or `docker logs` on the host) with `LOG_LEVEL=debug` for the full
-detail.
+- _Obsidian is unreachable_: Obsidian closed, PC asleep, binding host left on 127.0.0.1, or firewall.
+- _Something answers at this address, but not the Local REST API plugin_: wrong port.
+- _The daily note needs the plugin "Local REST API - Periodic Notes"_: install that extension.
+- _Daily notes are not enabled_: enable the core plugin "Daily notes" (or "Periodic Notes").

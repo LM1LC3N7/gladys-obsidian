@@ -1,67 +1,96 @@
-# Template de démonstration
+# Obsidian pour Gladys Assistant (non officiel)
 
-Ceci est la documentation utilisateur de l'intégration. Gladys ré-héberge ce
-fichier et affiche un lien **Documentation** permanent vers lui dans l'écran
-de configuration (dans la langue de l'utilisateur, avec l'anglais en repli) —
-c'est au moment de configurer que l'utilisateur en a le plus besoin. Gardez
-les courtes indications d'accueil dans les blocs `section` du `config_schema`
-du manifest ; mettez ici le pas-à-pas détaillé (captures d'écran, dépannage…).
+La note quotidienne de votre coffre Obsidian au tableau de bord de Gladys, et du texte ajouté à une note
+de votre choix depuis vos scènes. Connecteur non officiel, sans lien avec Obsidian.
 
-## Ce que vous obtenez
+Obsidian et son logo sont des marques de Dynalist Inc. ; intégration non officielle, non affiliée ni
+approuvée par Dynalist Inc.
 
-Six appareils de démonstration apparaissent après l'installation : une
-station météo (vraies données Open-Meteo), un interrupteur, une lampe
-variable, une prise connectée avec mesure de puissance, un détecteur de
-mouvement et une caméra.
+> **Jamais testé avec un vrai Obsidian.** Construit d'après la documentation du plugin Local REST API et
+> testé contre de faux serveurs faits d'après elle. Vos retours sont les bienvenus sur le forum.
 
-## Configuration
+## Ce qu'il faut
 
-1. Ouvrez l'onglet **Configuration** de l'intégration.
-2. Renseignez la **latitude** et la **longitude** que la station météo de
-   démonstration doit observer (Paris par défaut), et choisissez votre unité
-   de température. L'**intervalle de rafraîchissement** règle la fréquence
-   de lecture de la station météo et de la puissance de la prise : toutes
-   les 5 minutes par défaut, toutes les minutes au plus.
-3. Enregistrez : les appareils apparaissent dans l'onglet **Découverte**,
-   prêts à être ajoutés.
+- Obsidian **bureau**, ouvert sur un PC de votre réseau (le plugin ne tourne que si Obsidian est ouvert).
+- Le plugin communautaire **Local REST API** (version 5.6 ou plus), activé.
+- Pour la note du jour : le plugin communautaire **Local REST API - Periodic Notes**, et le plugin intégré
+  « Notes quotidiennes » (ou le plugin communautaire « Periodic Notes ») configuré.
 
-Le réglage **Préférer la connexion locale** pilote la prise de
-démonstration : elle affiche en badge le canal réellement utilisé (local ou
-cloud), avec un point orange quand elle fonctionne en mode dégradé (local
-refusé, bascule cloud).
+## Réglage du plugin
 
-## Actions
+1. Obsidian → Paramètres → Plugins communautaires → Parcourir : installez et activez « Local REST API »
+   (et « Local REST API - Periodic Notes »).
+2. Paramètres → Local REST API : copiez la **clé d'API**.
+3. Par défaut, le plugin ne répond qu'au PC lui-même (127.0.0.1). Dans ses réglages avancés, mettez
+   l'**adresse d'écoute** (binding host) à `0.0.0.0` (ou l'IP du PC) pour que Gladys le joigne, et gardez
+   le port HTTPS (27124). Ouvrez ce port dans le pare-feu du PC pour votre réseau local seulement.
+4. Laissez le serveur HTTP non sécurisé désactivé : l'intégration ne parle qu'en HTTPS.
 
-- **Tester le fournisseur météo** — effectue une requête en direct vers
-  Open-Meteo et affiche la température et l'humidité actuelles sous le
-  bouton.
-- **Identifier un appareil** — choisissez un de vos appareils dans la liste
-  et il se signale (la lampe de démonstration « clignote » dans les logs).
+## Configuration dans Gladys
 
-## Scènes
+| Champ                                | Quoi mettre                                                                                                                                     |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Adresse du PC où tourne Obsidian     | Son IP sur votre réseau, par ex. `192.168.1.20`                                                                                                 |
+| Port HTTPS du plugin                 | 27124 sauf changement                                                                                                                           |
+| Clé d'API du plugin                  | La clé copiée à l'étape 2. Gardée par Gladys dans sa base, jamais réaffichée, envoyée seulement au plugin, après vérification de son certificat |
+| Note des ajouts                      | La seule note où l'intégration écrit, par ex. `Inbox/Gladys.md`. Elle doit déjà exister : l'intégration ne crée aucune note. Vide : aucun ajout |
+| Texte ajouté                         | Élément de liste (`- texte`), tâche (`- [ ] texte`) ou ligne simple                                                                             |
+| Ajouts par 24 heures au plus         | 50 par défaut (1 à 500), sur 24 heures glissantes                                                                                               |
+| Empreinte du certificat (facultatif) | Voir « Le certificat » ci-dessous                                                                                                               |
 
-L'intégration ajoute ses propres cartes à l'éditeur de scènes (Gladys 5.1
-ou plus récent), dans la catégorie **Intégrations** :
+Cliquez ensuite sur **Tester la connexion** : le test vérifie le certificat, la clé, la note des ajouts
+et la note du jour, et n'écrit rien.
 
-- **Mouvement détecté** (déclencheur) — lance la scène quand un détecteur
-  de démonstration voit bouger quelque chose. Choisissez éventuellement le
-  détecteur et ce qui a bougé (personne, animal) ; laissés vides, toute
-  détection correspond. Les actions suivantes peuvent lire ce qui a bougé
-  avec `{{triggerEvent.data.target}}`.
-- **Identifier un appareil** (action) — fait se signaler l'appareil choisi.
-  Elle indique si l'appareil a pu se signaler, pour que les actions
-  suivantes puissent en dépendre.
+## Le certificat
 
-## Tableau de bord
+Le plugin crée sa propre autorité de certificat sur votre PC. La première fois, l'intégration lit cette
+autorité auprès du plugin (sans envoyer la clé), vérifie que le certificat de la connexion est signé par
+elle, et la garde dans son dossier `/data`. Ensuite, la clé n'est envoyée que sur une connexion vérifiée
+par cette autorité ; le renouvellement annuel du certificat du plugin continue de fonctionner.
 
-Ajoutez le widget **État de la démo** à un tableau de bord : il affiche en
-direct la température de la station météo et la puissance de la prise du
-bureau, la connexion utilisée par la prise (en orange si dégradée) et la
-position observée. Son bouton **Identifier la lampe** fait se signaler la
-lampe de démonstration.
+Si vous régénérez le certificat dans Obsidian (ou visez un autre PC), l'intégration le refuse et affiche
+dans son statut l'empreinte SHA-256 de la nouvelle autorité : vérifiez-la, puis saisissez-la dans
+**Empreinte du certificat** pour l'accepter. Vous pouvez aussi la saisir avant la première connexion pour
+n'accepter qu'elle. Si `/data` est un jour endommagé, l'autorité n'est pas non plus ré-acceptée toute
+seule : saisissez son empreinte.
+
+## Widget « Note Obsidian du jour »
+
+La note du jour : son titre, le nombre de tâches ouvertes et faites, son texte (sans l'en-tête YAML) et ses
+tâches ouvertes (`- [ ]`, dix lignes au plus : au-delà, neuf et le nombre des autres). Quand une note des ajouts est choisie, un bouton **Ajouter à la
+note** ouvre un formulaire (Gladys 5.2 ou plus) qui ajoute une ligne à cette note. Afficher le widget
+n'écrit rien ; une note du jour pas encore créée est affichée absente, jamais créée. Une lecture de moins d'une minute est réutilisée (un
+ajout depuis Gladys la fait relire).
+
+## Actions de scène
+
+- **Ajouter du texte à la note Obsidian** : ajoute le texte à la fin de la note de la configuration (2000
+  caractères au plus, retours à la ligne changés en espaces pour un élément de liste ou une tâche).
+  Sorties `status` (`appended`, ou `unconfirmed` quand le texte est parti sans réponse : il a pu être
+  écrit, et il n'est pas renvoyé) et `remaining_today`. L'action échoue quand rien n'a été écrit : note
+  absente, plafond atteint, Obsidian injoignable, clé refusée.
+- **Lire la note Obsidian du jour** : sorties `exists`, `path`, `content` (2000 caractères au plus),
+  `open_tasks` et `next_task`. Quand la note du jour n'existe pas encore, `exists` est faux et les autres
+  sont vides. Nécessite l'extension Periodic Notes.
+
+## Limites et protections
+
+- **Plafond** : chaque ajout est compté avant de partir et gardé dans `/data` ; au-delà du plafond sur 24
+  heures glissantes, les ajouts sont refusés. Tant que `/data` ne peut pas garder le compte (illisible,
+  plus lent qu'1 s, écriture en échec), 2 ajouts par 24 heures au plus ; après un `/data` endommagé, de
+  même pendant 24 heures.
+- **Clé refusée** : quand le plugin dit que la clé est fausse, plus rien n'est envoyé avec elle, même
+  après un redémarrage, jusqu'à l'enregistrement d'une autre clé ou un test réussi.
+- **Pause** : si le plugin demande d'attendre (trop de mauvaises clés depuis cette adresse), chaque appel
+  attend le temps donné (1 minute à 6 heures), même après un redémarrage.
+- En arrière-plan, l'intégration vérifie seulement l'état du plugin toutes les 5 minutes (pas tant que
+  la clé est refusée ou que le certificat attend votre accord).
 
 ## Dépannage
 
-L'intégration journalise tout ce qu'elle fait : consultez les logs de
-l'intégration depuis l'interface Gladys (ou `docker logs` sur l'hôte) avec
-`LOG_LEVEL=debug` pour le détail complet.
+- _Obsidian est injoignable_ : Obsidian fermé, PC en veille, adresse d'écoute restée sur 127.0.0.1, ou
+  pare-feu.
+- _Quelque chose répond à cette adresse, mais pas le plugin Local REST API_ : mauvais port.
+- _La note du jour nécessite le plugin « Local REST API - Periodic Notes »_ : installez cette extension.
+- _Les notes quotidiennes ne sont pas activées_ : activez le plugin intégré « Notes quotidiennes » (ou
+  « Periodic Notes »).
