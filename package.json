@@ -1,6 +1,6 @@
 {
   "name": "gladys-obsidian",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Obsidian for Gladys Assistant (unofficial): today's daily note on the dashboard and text appended to a chosen note from scenes, through the Local REST API plugin.",
   "type": "module",

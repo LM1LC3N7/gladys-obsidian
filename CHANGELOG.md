@@ -6,6 +6,8 @@ All notable changes to this integration are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-05
+
 ### Added
 
 - First version: today's daily note on the dashboard (open tasks, text, an "Add to note" form), the scene
@@ -31,3 +33,6 @@ All notable changes to this integration are documented here. The format follows
 - A scene fits its 20 s timeout (3 s per request, no POST once too late); an expired certificate and a
   note above 1 MB get their own message; a refused certificate is not probed again at each refresh.
 - A daily-note redirect with `\` or a NUL in a segment is refused; CI jobs time out after 30 minutes.
+
+[Unreleased]: https://github.com/LM1LC3N7/gladys-obsidian/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/LM1LC3N7/gladys-obsidian/releases/tag/v0.1.1
