@@ -15,9 +15,23 @@ export function listen(server, port = 0) {
   });
 }
 
-/** Resolves once the server is closed (open sockets must be destroyed first). */
+/**
+ * Resolves once the server is closed (open sockets must be destroyed first),
+ * or after 2 s at most: a test hook never hangs on a socket left behind.
+ */
 export const closed = (server) =>
-  new Promise((resolve) => (server.listening ? server.close(() => resolve()) : resolve()));
+  new Promise((resolve) => {
+    if (!server.listening) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(resolve, 2_000);
+    timer.unref();
+    server.close(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
 
 /** A sleep cancelled by `signal`: rejects with an AbortError. */
 export const sleep = (ms, signal) =>

@@ -45,14 +45,28 @@ et la note du jour, et n'écrit rien.
 
 Le plugin crée sa propre autorité de certificat sur votre PC. La première fois, l'intégration lit cette
 autorité auprès du plugin (sans envoyer la clé), vérifie que le certificat de la connexion est signé par
-elle, et la garde dans son dossier `/data`. Ensuite, la clé n'est envoyée que sur une connexion vérifiée
-par cette autorité ; le renouvellement annuel du certificat du plugin continue de fonctionner.
+elle et que l'adresse répond comme le plugin Local REST API (toujours sans la clé), et la garde dans son
+dossier `/data`. La clé ne part qu'une fois cette sauvegarde réussie, puis seulement sur une connexion
+vérifiée par cette autorité ; le renouvellement annuel du certificat du plugin continue de fonctionner.
 
-Si vous régénérez le certificat dans Obsidian (ou visez un autre PC), l'intégration le refuse et affiche
-dans son statut l'empreinte SHA-256 de la nouvelle autorité : vérifiez-la, puis saisissez-la dans
-**Empreinte du certificat** pour l'accepter. Vous pouvez aussi la saisir avant la première connexion pour
-n'accepter qu'elle. Si `/data` est un jour endommagé, l'autorité n'est pas non plus ré-acceptée toute
-seule : saisissez son empreinte.
+**Premier usage** : ce qui répond à l'adresse la première fois est approuvé. Sur un réseau dont vous
+n'êtes pas sûr, saisissez d'abord l'empreinte (ci-dessous). Dans tous les cas, le statut « Connecté » et
+le résultat du bouton de test affichent l'empreinte SHA-256 de l'autorité épinglée : comparez-la avec
+celle du plugin.
+
+Pour lire l'empreinte du plugin, sur le PC où tourne Obsidian, enregistrez
+`https://127.0.0.1:27124/obsidian-local-rest-api.crt` (le navigateur avertit sur le certificat : c'est
+celui du plugin), puis lancez `openssl x509 -in obsidian-local-rest-api.crt -noout -fingerprint -sha256`
+(macOS, Linux, Git Bash), ou dans PowerShell
+`(New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 "obsidian-local-rest-api.crt").GetCertHashString("SHA256")`.
+Mêmes chiffres hexadécimaux, aux deux-points près.
+
+**Empreinte du certificat (facultatif)** : remplie, seule l'autorité de cette empreinte est acceptée, dès
+la première connexion ; rien n'est appris tout seul. Si vous régénérez le certificat dans Obsidian (ou
+visez un autre PC), l'intégration le refuse et affiche dans son statut l'empreinte de la nouvelle
+autorité : vérifiez-la, puis saisissez-la ici pour l'accepter. Si `/data` est un jour endommagé,
+l'autorité n'est pas non plus ré-acceptée toute seule : saisissez son empreinte. Un certificat refusé
+n'est pas réessayé tout seul : enregistrez la configuration ou cliquez sur le bouton de test.
 
 ## Widget « Note Obsidian du jour »
 
@@ -76,9 +90,10 @@ ajout depuis Gladys la fait relire).
 ## Limites et protections
 
 - **Plafond** : chaque ajout est compté avant de partir et gardé dans `/data` ; au-delà du plafond sur 24
-  heures glissantes, les ajouts sont refusés. Tant que `/data` ne peut pas garder le compte (illisible,
-  plus lent qu'1 s, écriture en échec), 2 ajouts par 24 heures au plus ; après un `/data` endommagé, de
-  même pendant 24 heures.
+  heures glissantes, les ajouts sont refusés. Tant que `/data` ne peut pas garder le compte (plus lent
+  qu'1 s, écriture en échec, ou illisible), 2 ajouts par 24 heures au plus ; après un `/data` endommagé,
+  de même pendant 24 heures. Tant que `/data` est illisible, l'autorité du certificat ne peut pas être
+  gardée : rien n'est envoyé, sauf si l'empreinte du certificat est saisie (alors ces 2 ajouts au plus).
 - **Clé refusée** : quand le plugin dit que la clé est fausse, plus rien n'est envoyé avec elle, même
   après un redémarrage, jusqu'à l'enregistrement d'une autre clé ou un test réussi.
 - **Pause** : si le plugin demande d'attendre (trop de mauvaises clés depuis cette adresse), chaque appel

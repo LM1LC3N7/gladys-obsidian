@@ -236,9 +236,13 @@ export class Store {
   }
 }
 
-/** The pause and the appends kept in /data, read back against the wall clock (future dates refused). */
+/**
+ * The pause and the appends kept in /data, read back against the wall clock.
+ * An append dated in the future (the wall clock went back) is kept, as of now:
+ * the count of a cap never drops because of the clock.
+ */
 export function restore(state, wall) {
-  const appends = state.appends.filter((at) => wall - at >= 0 && wall - at < DAY);
+  const appends = state.appends.filter((at) => wall - at < DAY).map((at) => Math.min(at, wall));
   const left = state.pause ? Math.min(state.pause.until - wall, PAUSE.max) : 0;
   return { appends, pauseLeft: left > 0 ? left : 0 };
 }

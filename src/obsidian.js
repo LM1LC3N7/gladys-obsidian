@@ -139,6 +139,30 @@ export class ObsidianClient {
     };
   }
 
+  /**
+   * GET / WITHOUT the key, on a connection that `ca` verifies: resolves when
+   * the answer is the Local REST API plugin's (its `service`), throws a
+   * `bad_answer` otherwise. Asked before a CA is pinned.
+   */
+  async identify(ca) {
+    const answer = await this.request({
+      host: this.host,
+      port: this.port,
+      ca,
+      method: 'GET',
+      path: PLUGIN.STATUS_PATH,
+      headers: { Accept: 'application/json' },
+      maxBytes: MAX_SMALL_BYTES,
+      timeoutMs: this.timeoutMs,
+    });
+    const json = answer.status === 200 ? jsonOf(answer.body) : undefined;
+    if (json?.service !== PLUGIN.SERVICE) {
+      throw new ObsidianError('bad_answer', answer.status, {
+        detail: 'not the Local REST API plugin',
+      });
+    }
+  }
+
   /** A note by its checked vault path: { path, content }, or null when it does not exist. */
   async readNote(path) {
     return this.readVault(vaultPath(path));
@@ -202,6 +226,8 @@ export class ObsidianClient {
       return null;
     }
     if (segments.some((s) => !s || s === '.' || s === '..' || s.includes('/'))) return null;
+    // A Windows vault reads `\` as a separator; a NUL ends a name.
+    if (segments.some((s) => s.includes('\\') || s.includes('\0'))) return null;
     return path;
   }
 

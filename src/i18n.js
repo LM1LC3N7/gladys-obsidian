@@ -23,12 +23,12 @@ export const T = {
     fr: `Vérifiez ces champs : ${labels(keys, 'fr')}.`,
   }),
   waitingData: {
-    en: 'Waiting for /data (unreadable for now, read again every 10 s): nothing is sent until then.',
-    fr: 'En attente de /data (illisible pour l’instant, relu toutes les 10 s) : rien n’est envoyé d’ici là.',
+    en: 'Waiting for /data (unreadable for now, read again every 10 s): nothing is sent until then, unless you type the certificate fingerprint (then 2 appends per 24 h at most).',
+    fr: 'En attente de /data (illisible pour l’instant, relu toutes les 10 s) : rien n’est envoyé d’ici là, sauf si vous saisissez l’empreinte du certificat (alors 2 ajouts par 24 h au plus).',
   },
-  ok: (version) => ({
-    en: `Connected to Obsidian (Local REST API ${version ?? '?'}).`,
-    fr: `Connecté à Obsidian (Local REST API ${version ?? '?'}).`,
+  ok: (version, fp) => ({
+    en: `Connected to Obsidian (Local REST API ${version ?? '?'}). Pinned certificate authority: ${fp ?? '?'} (compare it with the plugin's, see the documentation).`,
+    fr: `Connecté à Obsidian (Local REST API ${version ?? '?'}). Autorité de certificat épinglée : ${fp ?? '?'} (comparez-la avec celle du plugin, voir la documentation).`,
   }),
   badKey: {
     en: 'The plugin refused the API key: copy it again from Obsidian (Settings → Local REST API) and save the configuration. Nothing more is sent until then.',
@@ -54,6 +54,14 @@ export const T = {
     en: `The certificate of the plugin changed: nothing was sent. If you regenerated it in Obsidian, type the fingerprint of its new authority in “Certificate fingerprint”: ${seen ?? 'unknown'}.`,
     fr: `Le certificat du plugin a changé : rien n’a été envoyé. Si vous l’avez régénéré dans Obsidian, saisissez l’empreinte de sa nouvelle autorité dans « Empreinte du certificat » : ${seen ?? 'inconnue'}.`,
   }),
+  tlsExpired: {
+    en: 'The certificate of the plugin is expired or not valid yet: nothing was sent. Check the date of the PC and of Gladys, or let Obsidian renew it (restart Obsidian).',
+    fr: 'Le certificat du plugin est expiré ou pas encore valide : rien n’a été envoyé. Vérifiez la date du PC et de Gladys, ou laissez Obsidian le renouveler (redémarrez Obsidian).',
+  },
+  tooLarge: {
+    en: 'The note is too large to be read (1 MB at most): nothing was written.',
+    fr: 'La note est trop grande pour être lue (1 Mo au plus) : rien n’a été écrit.',
+  },
   pinLost: (seen) => ({
     en: `/data was damaged: the certificate of the plugin is not trusted again on its own. Check and type in “Certificate fingerprint” the fingerprint of its authority: ${seen ?? 'unknown'}.`,
     fr: `/data était endommagé : le certificat du plugin n’est pas ré-approuvé tout seul. Vérifiez et saisissez dans « Empreinte du certificat » l’empreinte de son autorité : ${seen ?? 'inconnue'}.`,
@@ -113,9 +121,9 @@ export const T = {
     en: 'Daily notes are not enabled in Obsidian (core plugin “Daily notes” or community plugin “Periodic Notes”).',
     fr: 'Les notes quotidiennes ne sont pas activées dans Obsidian (plugin intégré « Notes quotidiennes » ou plugin « Periodic Notes »).',
   },
-  testOk: ({ version, note, daily }) => ({
-    en: `Obsidian answers (Local REST API ${version ?? '?'}), API key accepted. Note for the appends: ${note.en}. Daily note: ${daily.en}.`,
-    fr: `Obsidian répond (Local REST API ${version ?? '?'}), clé d’API acceptée. Note des ajouts : ${note.fr}. Note du jour : ${daily.fr}.`,
+  testOk: ({ version, fp, note, daily }) => ({
+    en: `Obsidian answers (Local REST API ${version ?? '?'}), API key accepted. Pinned certificate authority: ${fp ?? '?'}. Note for the appends: ${note.en}. Daily note: ${daily.en}.`,
+    fr: `Obsidian répond (Local REST API ${version ?? '?'}), clé d’API acceptée. Autorité de certificat épinglée : ${fp ?? '?'}. Note des ajouts : ${note.fr}. Note du jour : ${daily.fr}.`,
   }),
   testNote: {
     none: { en: 'none chosen', fr: 'aucune choisie' },
@@ -131,6 +139,7 @@ export const T = {
       fr: 'nécessite le plugin « Local REST API - Periodic Notes »',
     },
     error: (message) => ({ en: `not read (${message})`, fr: `non lue (${message})` }),
+    late: { en: 'not read (no time left)', fr: 'non lue (plus le temps)' },
   },
   testFailed: (text) => ({
     en: `The test failed: ${text.en}`,

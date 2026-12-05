@@ -172,8 +172,8 @@
         "fr": "Empreinte du certificat (facultatif)"
       },
       "description": {
-        "en": "SHA-256 fingerprint of the certificate authority of the plugin (the obsidian-local-rest-api.crt file it serves). Empty: trusted the first time, then only that one. Type the new one here after regenerating the certificate in Obsidian (the status shows it).",
-        "fr": "Empreinte SHA-256 de l'autorité de certificat du plugin (le fichier obsidian-local-rest-api.crt qu'il sert). Vide : approuvée la première fois, puis seulement celle-là. Saisissez ici la nouvelle après avoir régénéré le certificat dans Obsidian (le statut l'affiche)."
+        "en": "SHA-256 fingerprint of the certificate authority of the plugin (the obsidian-local-rest-api.crt file it serves). Filled: only that one is accepted, from the first connection. Empty: trusted the first time (the status shows its fingerprint, compare it), then only that one. Type the new one here after regenerating the certificate in Obsidian.",
+        "fr": "Empreinte SHA-256 de l'autorité de certificat du plugin (le fichier obsidian-local-rest-api.crt qu'il sert). Remplie : seule celle-là est acceptée, dès la première connexion. Vide : approuvée la première fois (le statut affiche son empreinte, comparez-la), puis seulement celle-là. Saisissez ici la nouvelle après avoir régénéré le certificat dans Obsidian."
       },
       "required": false
     }

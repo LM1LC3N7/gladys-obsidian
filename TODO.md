@@ -21,6 +21,13 @@
 - [ ] An IP the user types that the certificate does not list still works (the host name is not
       checked: the pinned CA is the identity).
 
+## Next patch
+
+- Two-step first pin (review r1, I1 b): show the fingerprint seen and send the key only after a click or
+  the fingerprint typed. Today: the fingerprint is shown in the status and the test result, and the
+  "Certificate fingerprint" field, filled first, accepts nothing else.
+- `timeout-minutes` on the jobs of build.yml, release.yml and github-release.yml (only ci.yml has it).
+
 ## Ideas
 
 - A "search" scene action (`POST /search/simple/`), read-only.
@@ -42,7 +49,9 @@
 - **Local only, no cloud**: the plugin runs on the user's PC; `transports: ["local"]`; no `countries`.
 - **Trust**: the CA of the plugin is pinned (not the leaf, renewed yearly). First use: a probe that sends
   no key reads `/obsidian-local-rest-api.crt`, checks that the leaf of the same connection is signed by
-  it, and keeps it in /data (the save must succeed before the key is sent). Later connections trust that
+  it, asks `GET /` without the key on a connection that CA verifies (its `service` must be the plugin's),
+  and keeps it in /data (the save must succeed before the key is sent: `this.ca` is set only after it,
+  and a call made meanwhile waits for the same pinning). Later connections trust that
   CA only (`ca: [pem]`, `socket.authorized` checked before any write); never `rejectUnauthorized: false`
   with the key. A changed CA is never learnt again on its own: the status shows its fingerprint, typed
   by the user in "Certificate fingerprint". After a damaged /data, same rule (`pinLost`).
@@ -54,7 +63,8 @@
 - **Daily note read only**: `GET /periodic/daily/` (never PUT/POST, which create it); the 307 is followed
   once, only to `/vault/<...>.md` on the same server.
 - **Cap**: 50 appends per sliding 24 h by default (1-500), reserved and saved in /data before the POST;
-  /data unreadable, slow (> 1 s) or failing: 2 appends per 24 h at most (backup budget); a damaged
+  slow (> 1 s) or failing: 2 appends per 24 h at most (backup budget); unreadable: nothing is sent
+  unless the fingerprint is typed (no pin can be kept), then the same backup budget; a damaged
   /data: backup budget for 24 h. An append that may have left (timeout, cut, 429, 5xx) is counted and
   never resent; only 400/401/403/404/405 say "nothing written" (still counted, as the reservation was).
 - **API key**: a refusal is only `authenticated: false` on `GET /` with that key; a 401 elsewhere is

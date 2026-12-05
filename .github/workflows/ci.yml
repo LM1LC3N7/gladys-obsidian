@@ -33,6 +33,7 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     name: Lint & test (Node ${{ matrix.node-version }})
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -64,6 +65,7 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     name: Docker build
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7

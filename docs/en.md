@@ -45,14 +45,27 @@ today's daily note, and writes nothing.
 
 The plugin makes its own certificate authority on your PC. The first time, the integration reads that
 authority from the plugin (without sending the key), checks that the certificate of the connection is
-signed by it, and keeps it in its `/data` folder. From then on, the key is only sent on a connection
-that this authority verifies; a yearly renewal of the plugin's certificate keeps working.
+signed by it and that the address answers as the Local REST API plugin (still without the key), and keeps
+it in its `/data` folder. The key is sent only once that save succeeded, and from then on only on a
+connection that this authority verifies; a yearly renewal of the plugin's certificate keeps working.
 
-If you regenerate the certificate in Obsidian (or point Gladys at another PC), the integration refuses
-it and shows the SHA-256 fingerprint of the new authority in its status: check it, then type it in
-**Certificate fingerprint** to accept it. You can also type it before the first connection to accept
-nothing else. If `/data` is ever damaged, the authority is not accepted again on its own either: type its
-fingerprint.
+**First use**: whatever answers at the address the first time is trusted. On a network you do not fully
+trust, type the fingerprint first (below). In any case, the status "Connected" and the result of the test
+button show the SHA-256 fingerprint of the pinned authority: compare it with the plugin's.
+
+To read the plugin's fingerprint, on the PC running Obsidian, save
+`https://127.0.0.1:27124/obsidian-local-rest-api.crt` (the browser warns about the certificate: it is the
+plugin's own), then run `openssl x509 -in obsidian-local-rest-api.crt -noout -fingerprint -sha256`
+(macOS, Linux, Git Bash), or in PowerShell
+`(New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 "obsidian-local-rest-api.crt").GetCertHashString("SHA256")`.
+Same hexadecimal digits, colons apart.
+
+**Certificate fingerprint (optional)**: when it is filled, only the authority of that fingerprint is
+accepted, from the very first connection; nothing is learnt on its own. If you regenerate the certificate
+in Obsidian (or point Gladys at another PC), the integration refuses it and shows the fingerprint of the
+new authority in its status: check it, then type it there to accept it. If `/data` is ever damaged, the
+authority is not accepted again on its own either: type its fingerprint. A certificate that is refused
+is not tried again by itself: save the configuration or click the test button.
 
 ## Dashboard widget "Obsidian daily note"
 
@@ -76,8 +89,10 @@ through Gladys reads it again).
 ## Limits and protections
 
 - **Cap**: each append is counted before it leaves and kept in `/data`; beyond the cap over a sliding 24
-  hours, appends are refused. While `/data` cannot keep the count (unreadable, slower than 1 s, write
-  failing), 2 appends per 24 hours at most; after a damaged `/data`, the same for 24 hours.
+  hours, appends are refused. While `/data` cannot keep the count (slower than 1 s, write failing, or
+  unreadable), 2 appends per 24 hours at most; after a damaged `/data`, the same for 24 hours. While
+  `/data` is unreadable, the authority of the certificate cannot be kept: nothing is sent unless the
+  certificate fingerprint is typed (then those 2 appends at most).
 - **Refused key**: when the plugin says the key is wrong, nothing more is sent with it, even after a
   restart, until you save another key or the test button succeeds.
 - **Pause**: if the plugin asks to wait (too many wrong keys from this address), every call waits the

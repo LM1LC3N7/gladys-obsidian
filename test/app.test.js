@@ -4,24 +4,56 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
+import * as fsp from 'node:fs/promises';
 import { join } from 'node:path';
 import { validateWidgetContent } from '@gladysassistant/integration-sdk';
 import { SCENE_ACTIONS, WIDGETS } from '../src/constants.js';
+import { NetError } from '../src/http.js';
 import { certs, reply } from './kit/index.mjs';
 import { configFor, fakePlugin, newKey, setup, tempDir, until } from './helpers.js';
 
 const NOTE = 'Inbox/Gladys.md';
 const status = (gladys) => gladys.fake.connectionStatus;
 const state = async (dir) => JSON.parse(await readFile(join(dir, 'state.json'), 'utf8'));
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const settled = (promise) =>
+  promise.then(
+    (value) => ({ ok: true, value }),
+    (error) => ({ ok: false, error }),
+  );
+
+/** A /data whose writes can be held (`slow`, then `release()`) or fail (`fail`). */
+function gatedFs() {
+  const gate = { slow: false, fail: false, entered: 0, release: () => {} };
+  gate.fs = {
+    writeFile: async (...args) => {
+      if (gate.slow) {
+        gate.entered += 1;
+        await new Promise((resolve) => {
+          gate.release = resolve;
+        });
+      }
+      if (gate.fail) throw Object.assign(new Error('disk'), { code: 'EIO' });
+      return fsp.writeFile(...args);
+    },
+  };
+  return gate;
+}
 
 test('first start: the CA pinned in /data before the key is sent, then connected', async (t) => {
   const plugin = await fakePlugin(t, { key: newKey(), notes: { [NOTE]: 'Hello\n' } });
   const { gladys, dir } = await setup(t, { config: configFor(plugin) });
   assert.equal(status(gladys).connected, true, JSON.stringify(status(gladys)));
   assert.match(status(gladys).message.en, /Local REST API 5\.6\.0/);
-  const [first, ...rest] = plugin.requests;
+  // The fingerprint of the pinned CA is shown, to compare with the plugin's.
+  assert.ok(status(gladys).message.en.includes(certs.plugin.ca.fingerprint256));
+  assert.ok(status(gladys).message.fr.includes(certs.plugin.ca.fingerprint256));
+  const [first, second, ...rest] = plugin.requests;
   assert.equal(first.path, '/obsidian-local-rest-api.crt');
   assert.equal(first.headers.authorization, undefined, 'the probe sends no key');
+  assert.equal(second.path, '/', 'the service is checked before pinning');
+  assert.equal(second.headers.authorization, undefined, 'without the key');
+  assert.ok(rest.length > 0);
   assert.ok(rest.every((r) => r.headers.authorization === `Bearer ${plugin.key}`));
   const kept = await state(dir);
   assert.equal(kept.ca.fp, certs.plugin.ca.fingerprint256);
@@ -85,7 +117,7 @@ test('a refused key: kept refused (memory, then /data), never sent again on its 
   assert.match(failed.error, /refused the API key/);
   await gladys.fake.widgetGet(WIDGETS.DAILY, { settings: {} });
   assert.equal(plugin.withKey().length, sent, 'nothing sent with the refused key');
-  await app.store.saveNow(500);
+  // Kept in /data at once (no wait for the grouped save).
   const kept = await state(dir);
   assert.match(kept.refused.a, /^[0-9a-f]{2}$/);
   assert.match(kept.refused.b, /^[0-9a-f]{2}$/);
@@ -164,6 +196,8 @@ test('empty, too long or no note chosen: refused before any request', async (t) 
   for (const text of ['', '  \n ', 'x'.repeat(2001)]) {
     assert.equal((await gladys.fake.sceneAction(SCENE_ACTIONS.APPEND, { text })).success, false);
   }
+  const long = await gladys.fake.sceneAction(SCENE_ACTIONS.APPEND, { text: 'x'.repeat(2001) });
+  assert.match(long.error, /Text too long \(2000 characters at most\)/);
   await app.configUpdated(configFor(plugin, { note_path: '' }));
   const after = plugin.requests.length;
   const none = await gladys.fake.sceneAction(SCENE_ACTIONS.APPEND, { text: 'x' });
@@ -259,11 +293,12 @@ test('a 429 pauses every call (Retry-After, bounded), kept across a restart', as
     reply(429, JSON.stringify({ message: 'slow', errorCode: 42901 }), { 'retry-after': '600' });
   await gladys.fake.sceneAction(SCENE_ACTIONS.APPEND, { text: 'x' });
   assert.match(status(gladys).message.en, /paused for 10 min/);
+  // Kept in /data at once: a crash right after keeps the pause.
+  assert.ok((await state(dir)).pause.until > clock.now() + 590_000);
   delete plugin.override['GET /vault/Inbox/Gladys.md'];
   const count = plugin.requests.length;
   assert.equal((await gladys.fake.sceneAction(SCENE_ACTIONS.APPEND, { text: 'x' })).success, false);
   assert.equal(plugin.requests.length, count, 'nothing sent while paused');
-  await app.store.saveNow(500);
   app.stop();
   await app.store.stop(500);
   const again = await setup(t, {
@@ -401,6 +436,16 @@ test('the daily note: redirect followed in the vault only; missing, disabled, no
   plugin.override['GET /periodic/daily/'] = () =>
     reply(307, '', { location: '/vault/x%2F..%2Fsecret.md' });
   assert.equal((await read()).success, false);
+  // A backslash (a separator in a Windows vault), a NUL, a query: refused.
+  for (const location of [
+    '/vault/..%5Csecret.md',
+    '/vault/a%00secret.md',
+    '/vault/secret.md?x=1',
+  ]) {
+    plugin.override['GET /periodic/daily/'] = () => reply(307, '', { location });
+    assert.equal((await read()).success, false, location);
+  }
+  assert.equal(plugin.requests.filter((r) => r.url.includes('secret')).length, 0);
   assert.equal(plugin.requests.filter((r) => r.url.includes('secret')).length, 0);
   delete plugin.override['GET /periodic/daily/'];
   plugin.extension = false;
@@ -492,5 +537,207 @@ test('the CA cannot be kept in /data: the key is not sent', async (t) => {
   assert.match(status(gladys).message.en, /could not be kept in \/data/);
   assert.equal(plugin.withKey().length, 0);
   assert.equal((await gladys.fake.sceneAction(SCENE_ACTIONS.APPEND, { text: 'x' })).success, false);
+  assert.equal(plugin.withKey().length, 0);
+});
+
+test('pinning: calls made while the CA is saved wait for it, no key before it is on disk', async (t) => {
+  const plugin = await fakePlugin(t, {
+    key: newKey(),
+    notes: { [NOTE]: '', 'Daily/2026-01-01.md': 'x' },
+  });
+  const gate = gatedFs();
+  const { app, dir } = await setup(t, { storeFs: gate.fs, start: false });
+  gate.slow = true;
+  const starting = app.start(configFor(plugin));
+  await until(() => gate.entered === 1);
+  // A widget, a scene and a check during the save of the first pin.
+  const calls = [app.getDailyNote(), app.appendToNote({ text: 'x' }), app.check()].map(settled);
+  await sleep(200);
+  assert.equal(plugin.withKey().length, 0, 'no request with the key before the save');
+  await assert.rejects(state(dir), 'nothing on disk yet');
+  gate.slow = false;
+  gate.release();
+  await starting;
+  const results = await Promise.all(calls);
+  assert.ok(
+    results.every((r) => r.ok),
+    JSON.stringify(results.map((r) => r.error?.message)),
+  );
+  assert.equal((await state(dir)).ca.fp, certs.plugin.ca.fingerprint256);
+  assert.ok(plugin.withKey().length > 0);
+  assert.equal(plugin.count('GET', '/obsidian-local-rest-api.crt'), 1, 'one probe for all');
+});
+
+test('pinning: the save of the CA fails, nothing with the key, even for the calls that waited', async (t) => {
+  const plugin = await fakePlugin(t, {
+    key: newKey(),
+    notes: { [NOTE]: '', 'Daily/2026-01-01.md': 'x' },
+  });
+  const gate = gatedFs();
+  const { app, gladys } = await setup(t, { storeFs: gate.fs, start: false });
+  gate.slow = true;
+  gate.fail = true;
+  const starting = app.start(configFor(plugin));
+  await until(() => gate.entered === 1);
+  const calls = [app.getDailyNote(), app.appendToNote({ text: 'x' }), app.check()].map(settled);
+  await sleep(100);
+  gate.slow = false;
+  gate.release();
+  await starting;
+  const results = await Promise.all(calls);
+  assert.ok(results.every((r) => !r.ok));
+  assert.match(status(gladys).message.en, /could not be kept in \/data/);
+  // A later call learns again, and the save still fails: still no key.
+  await settled(app.getDailyNote());
+  assert.equal(plugin.withKey().length, 0);
+  assert.equal(app.ca, undefined);
+  assert.equal(plugin.count('POST'), 0);
+});
+
+test('first use: an address that does not answer as the plugin (GET / without the key) is never pinned', async (t) => {
+  const plugin = await fakePlugin(t, { key: newKey(), notes: { [NOTE]: '' } });
+  plugin.override['GET /'] = () =>
+    reply(200, JSON.stringify({ status: 'OK', service: 'Something else', authenticated: false }), {
+      'content-type': 'application/json',
+    });
+  const { gladys, app } = await setup(t, { config: configFor(plugin) });
+  assert.match(status(gladys).message.en, /not the Local REST API plugin/);
+  assert.equal(app.ca, undefined);
+  assert.equal(plugin.withKey().length, 0);
+});
+
+test('the POST fails before any byte left: "nothing written", not counted', async (t) => {
+  const plugin = await fakePlugin(t, { key: newKey(), notes: { [NOTE]: '' } });
+  const { gladys, app } = await setup(t, { config: configFor(plugin) });
+  const real = app.client.request;
+  app.client.request = (options) =>
+    options.method === 'POST'
+      ? Promise.reject(new NetError('unreachable', 'ECONNREFUSED', { sent: false }))
+      : real(options);
+  const failed = await gladys.fake.sceneAction(SCENE_ACTIONS.APPEND, { text: 'x' });
+  assert.equal(failed.success, false);
+  assert.match(failed.error, /unreachable/);
+  assert.equal(app.remaining(), 50);
+  assert.equal(plugin.count('POST'), 0);
+});
+
+for (const how of ['stop', 'configUpdated']) {
+  test(`${how} between the reservation and the POST: nothing posted, the count given back`, async (t) => {
+    const plugin = await fakePlugin(t, { key: newKey(), notes: { [NOTE]: '' } });
+    const gate = gatedFs();
+    const { app } = await setup(t, { config: configFor(plugin), storeFs: gate.fs });
+    gate.slow = true;
+    const pending = settled(app.appendToNote({ text: 'x' }));
+    await until(() => gate.entered === 1);
+    if (how === 'stop') app.stop();
+    else await app.configUpdated(configFor(plugin, { max_appends_per_day: 10 }));
+    gate.slow = false;
+    gate.release();
+    const result = await pending;
+    assert.equal(result.ok, false);
+    assert.match(result.error.message, /stopped/);
+    assert.equal(plugin.count('POST'), 0);
+    assert.equal(app.remaining(), app.config.dailyCap);
+  });
+}
+
+test('two appends at once: one after the other, the line breaks exact', async (t) => {
+  const plugin = await fakePlugin(t, { key: newKey(), notes: { [NOTE]: 'Hello' } });
+  const { app } = await setup(t, { config: configFor(plugin) });
+  const results = await Promise.all([
+    app.appendToNote({ text: 'un' }),
+    app.appendToNote({ text: 'deux' }),
+  ]);
+  assert.deepEqual(
+    results.map((r) => r.status),
+    ['appended', 'appended'],
+  );
+  const onNote = plugin.requests.filter((r) => r.path === '/vault/Inbox/Gladys.md');
+  assert.deepEqual(
+    onNote.map((r) => r.method),
+    ['GET', 'POST', 'GET', 'POST'],
+  );
+  assert.equal(plugin.notes.get(NOTE), 'Hello\n- un\n- deux\n');
+});
+
+test('/data unreadable with the fingerprint typed: 2 appends at most, still counted once /data is read', async (t) => {
+  const plugin = await fakePlugin(t, { key: newKey(), notes: { [NOTE]: '' } });
+  let failReads = true;
+  const storeFs = {
+    readFile: async (...args) => {
+      if (failReads) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      return fsp.readFile(...args);
+    },
+  };
+  const config = configFor(plugin, { cert_fingerprint: certs.plugin.ca.fingerprint256 });
+  const { gladys, app, clock, dir } = await setup(t, { config, storeFs });
+  assert.equal(status(gladys).connected, true, JSON.stringify(status(gladys)));
+  for (const text of ['un', 'deux']) {
+    const ok = await gladys.fake.sceneAction(SCENE_ACTIONS.APPEND, { text });
+    assert.equal(ok.success, true, ok.error);
+  }
+  const third = await gladys.fake.sceneAction(SCENE_ACTIONS.APPEND, { text: 'trois' });
+  assert.match(third.error, /cannot keep the count/);
+  assert.equal(plugin.count('POST'), 2);
+  failReads = false;
+  await clock.advance(10_000);
+  await until(() => app.store.loaded);
+  assert.equal(app.remaining(), 48, 'the two appends stay counted');
+  await clock.advance(1_100);
+  await until(async () => (await settled(state(dir))).value?.appends?.length === 2);
+  assert.equal((await state(dir)).ca.fp, certs.plugin.ca.fingerprint256);
+});
+
+test('an expired certificate is called expired, nothing with the key', async (t) => {
+  const plugin = await fakePlugin(t, {
+    key: newKey(),
+    cert: certs.expiredPlugin,
+    notes: { [NOTE]: '' },
+  });
+  const { gladys } = await setup(t, { config: configFor(plugin) });
+  assert.match(status(gladys).message.en, /expired or not valid yet/);
+  assert.equal(plugin.withKey().length, 0);
+});
+
+test('a note above 1 MB: "too large", nothing posted', async (t) => {
+  const plugin = await fakePlugin(t, {
+    key: newKey(),
+    notes: { [NOTE]: 'x'.repeat(1024 * 1024 + 10) },
+  });
+  const { gladys, app } = await setup(t, { config: configFor(plugin) });
+  const failed = await gladys.fake.sceneAction(SCENE_ACTIONS.APPEND, { text: 'x' });
+  assert.match(failed.error, /too large to be read/);
+  assert.equal(plugin.count('POST'), 0);
+  assert.equal(app.remaining(), 50);
+});
+
+test('an append that already took too long is not posted (the scene timeout holds)', async (t) => {
+  const plugin = await fakePlugin(t, { key: newKey(), notes: { [NOTE]: '' } });
+  const { gladys, app, clock } = await setup(t, { config: configFor(plugin) });
+  const reserve = app.reserve.bind(app);
+  app.reserve = async () => {
+    const entry = await reserve();
+    await clock.advance(app.postBudget() + 1_000);
+    return entry;
+  };
+  const failed = await gladys.fake.sceneAction(SCENE_ACTIONS.APPEND, { text: 'x' });
+  assert.equal(failed.success, false);
+  assert.match(failed.error, /timeout/);
+  assert.equal(plugin.count('POST'), 0);
+  assert.equal(app.remaining(), 50);
+});
+
+test('a blocked certificate is not probed again at each refresh; the test button tries again', async (t) => {
+  const mixed = { server: certs.otherPlugin.server, ca: certs.plugin.ca };
+  const plugin = await fakePlugin(t, { key: newKey(), cert: mixed });
+  const { gladys } = await setup(t, { config: configFor(plugin) });
+  assert.match(status(gladys).message.en, /not signed by the authority/);
+  const before = plugin.requests.length;
+  await gladys.fake.widgetGet(WIDGETS.DAILY, { settings: {} });
+  await gladys.fake.sceneAction(SCENE_ACTIONS.DAILY, {});
+  assert.equal(plugin.requests.length, before, 'no new connection');
+  const answer = await gladys.fake.action('test_connection');
+  assert.match(JSON.stringify(answer), /not signed by the authority/);
+  assert.ok(plugin.requests.length > before, 'the button probes again');
   assert.equal(plugin.withKey().length, 0);
 });

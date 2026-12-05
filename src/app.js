@@ -18,6 +18,7 @@ import { createHmac } from 'node:crypto';
 import { createLogger } from '@gladysassistant/integration-sdk';
 import { configFingerprint, normalizeConfig } from './config.js';
 import {
+  ACTION_TIMEOUT_S,
   BACKUP_BUDGET,
   DAY,
   HEALTH_MS,
@@ -93,11 +94,17 @@ export class ObsidianApp {
     this.generation = 0;
     this.healthTimer = undefined;
     this.lastStatus = undefined;
-    /** The pinned CA: { pem, fp }. */
+    /** The pinned CA: { pem, fp }. Set only once it is on disk (or typed, /data unreadable). */
     this.ca = undefined;
+    /** A CA being saved: written to /data, never used to send the key before the save succeeded. */
+    this.pendingCa = undefined;
     this.pinLost = false;
     this.trusting = undefined;
-    /** Set when the certificate waits for the user: no automatic check. */
+    /**
+     * The text shown while the certificate waits for the user (else false):
+     * no automatic check, and no new connection until the configuration
+     * changes or the test button is used.
+     */
     this.trustBlocked = false;
     /** Appends of the last 24 h: { mono, wall, saved }. */
     this.appends = [];
@@ -122,15 +129,24 @@ export class ObsidianApp {
     const now = this.monotonic();
     const wall = this.wallNow();
     this.salt = state.salt;
-    this.ca = state.ca;
-    this.pinLost = state.pinLost && !state.ca;
-    this.refusedMarks = state.refused;
+    // A CA taken from the typed fingerprint while /data was unreadable stays
+    // until the one of /data is read (then compared with the typed one again).
+    const memoryCa = !state.ca && this.ca;
+    this.ca = state.ca ?? this.ca;
+    this.pinLost = state.pinLost && !this.ca;
+    this.refusedMarks = state.refused ?? this.refusedMarks;
     const { appends, pauseLeft } = restore(state, wall);
-    this.appends = appends.map((at) => ({ mono: now - (wall - at), wall: at, saved: true }));
-    if (pauseLeft > 0) {
+    // The appends sent while /data was unreadable stay counted.
+    const unsaved = this.appends.filter((e) => !e.saved);
+    this.appends = [
+      ...appends.map((at) => ({ mono: now - (wall - at), wall: at, saved: true })),
+      ...unsaved,
+    ];
+    if (pauseLeft > 0 && now + pauseLeft > this.pauseUntil) {
       this.pauseUntil = now + pauseLeft;
       this.pauseWall = wall + pauseLeft;
     }
+    if (unsaved.length > 0 || memoryCa) this.save();
     if (state.distrustUntil !== undefined) {
       const left = Math.min(state.distrustUntil - wall, DAY);
       if (left > 0) {
@@ -147,12 +163,12 @@ export class ObsidianApp {
     const now = this.monotonic();
     return {
       salt: this.salt,
-      ca: this.ca,
+      ca: this.pendingCa ?? this.ca,
       appends: this.appends.filter((e) => now - e.mono < DAY).map((e) => e.wall),
       pause: now < this.pauseUntil ? { until: this.pauseWall } : undefined,
       refused: this.refusedMarks,
       distrustUntil: now < this.distrustUntil ? this.distrustWall : undefined,
-      pinLost: this.pinLost || undefined,
+      pinLost: (this.pinLost && !this.pendingCa) || undefined,
     };
   }
 
@@ -281,11 +297,12 @@ export class ObsidianApp {
     while (this.verdicts.size > 4) this.verdicts.delete(this.verdicts.keys().next().value);
   }
 
-  markRefused(key) {
+  /** Kept in /data at once (bounded wait): a restart right after never forgets it. */
+  async markRefused(key) {
     this.setVerdict(key, 'refused');
     if (this.salt) this.refusedMarks = this.keyMarks(key);
     this.daily = undefined;
-    this.save();
+    await this.store.saveNow(SAVE_WAIT_MS);
   }
 
   markAccepted(key) {
@@ -302,27 +319,40 @@ export class ObsidianApp {
     return now < this.pauseUntil ? this.pauseUntil - now : 0;
   }
 
-  pause(ms) {
+  /** Resolves the length of the pause, once it is in /data (bounded wait). */
+  async pause(ms) {
     const now = this.monotonic();
     const length = Math.min(PAUSE.max, Math.max(PAUSE.min, ms ?? PAUSE.min));
     if (now + length > this.pauseUntil) {
       this.pauseUntil = now + length;
       this.pauseWall = this.wallNow() + length;
-      this.save();
+      await this.store.saveNow(SAVE_WAIT_MS);
     }
     return length;
   }
 
   // --- Trust -------------------------------------------------------------------------
 
-  /** The CA to trust: the pinned one, or learnt now (one at a time). */
+  /**
+   * The CA to trust: the pinned one, or learnt now (one at a time). A call
+   * made while a CA is being learnt or saved waits for it: no request with
+   * the key leaves before the pin is in /data.
+   */
   ensureTrust() {
+    if (this.trusting) return this.trusting;
+    if (this.trustBlocked) return Promise.reject(new UserError(this.trustBlocked));
     const typed = this.config.fingerprint;
     if (this.ca && (!typed || typed === this.ca.fp)) return Promise.resolve();
-    this.trusting ??= this.learnTrust(typed).finally(() => {
+    this.trusting = this.learnTrust(typed).finally(() => {
       this.trusting = undefined;
     });
     return this.trusting;
+  }
+
+  /** Blocks the certificate until the user acts: throws its text. */
+  blockTrust(text) {
+    this.trustBlocked = text;
+    throw new UserError(text);
   }
 
   async learnTrust(typed) {
@@ -334,29 +364,38 @@ export class ObsidianApp {
         (p) => p.caFp,
         () => undefined,
       );
-      this.trustBlocked = true;
-      throw new UserError(T.pinLost(seen));
+      this.blockTrust(T.pinLost(seen));
     }
+    // Without /data, only the CA of a typed fingerprint (nothing is learnt).
+    if (!typed && !this.store.loaded) throw new UserError(T.waitingData);
     const found = await this.probe({ host, port, timeoutMs: this.timeoutMs });
-    if (!found.signed) {
-      this.trustBlocked = true;
-      throw new UserError(T.leafNotSigned);
-    }
-    if (typed && found.caFp !== typed) {
-      this.trustBlocked = true;
-      throw new UserError(T.typedMismatch(found.caFp));
-    }
+    if (!found.signed) this.blockTrust(T.leafNotSigned);
+    if (typed && found.caFp !== typed) this.blockTrust(T.typedMismatch(found.caFp));
+    // The address must answer as the Local REST API plugin (GET / without
+    // the key) on a connection that this CA verifies.
+    await this.client.identify(found.caPem);
     if (generation !== this.generation) throw new UserError(T.notSent('stopped'));
-    const previous = { ca: this.ca, pinLost: this.pinLost };
-    this.ca = { pem: found.caPem, fp: found.caFp };
-    this.pinLost = false;
-    // The pin is on disk before the key is ever sent with it.
-    if (!(await this.store.saveNow(SAVE_WAIT_MS))) {
-      this.ca = previous.ca;
-      this.pinLost = previous.pinLost;
-      throw new UserError(T.pinNotSaved);
+    const candidate = { pem: found.caPem, fp: found.caFp };
+    if (this.store.loaded) {
+      // The pin is on disk before the key is ever sent with it: `this.ca`
+      // (what requests use) is set only after a successful save.
+      this.pendingCa = candidate;
+      let saved;
+      try {
+        saved = await this.store.saveNow(SAVE_WAIT_MS);
+      } finally {
+        this.pendingCa = undefined;
+      }
+      if (!saved) throw new UserError(T.pinNotSaved);
     }
+    this.ca = candidate;
+    this.pinLost = false;
     this.logger.info(`Certificate authority of the plugin pinned: ${found.caFp}`);
+  }
+
+  /** The status "connected", with the fingerprint of the pinned CA (to compare with the plugin's). */
+  okText(version) {
+    return T.ok(version, this.ca?.fp);
   }
 
   // --- Calls to the plugin -------------------------------------------------------------
@@ -366,7 +405,8 @@ export class ObsidianApp {
     if (!this.client) {
       return this.config.missing.length > 0 ? T.notConfigured : T.invalid(this.config.invalid);
     }
-    if (!this.store.loaded) return T.waitingData;
+    // /data unreadable: allowed only with a typed fingerprint (the backup budget then applies).
+    if (!this.store.loaded && !this.config.fingerprint) return T.waitingData;
     const paused = this.pausedFor();
     if (paused > 0) return T.paused(paused);
     if (!bypassRefusal && this.isRefused()) return T.badKey;
@@ -408,8 +448,12 @@ export class ObsidianApp {
           (p) => p.caFp,
           () => undefined,
         );
-        this.trustBlocked = true;
         text = T.tlsChanged(seen);
+        this.trustBlocked = text;
+      } else if (err.code === 'tls_expired') {
+        text = T.tlsExpired;
+      } else if (err.code === 'too_large') {
+        text = T.tooLarge;
       } else if (err.code === 'bad_answer' && !err.sent) {
         text = T.notPlugin;
       } else {
@@ -417,7 +461,7 @@ export class ObsidianApp {
       }
     } else if (err instanceof ObsidianError) {
       if (err.code === 'throttled') {
-        text = T.paused(this.pause(err.retryAfterMs));
+        text = T.paused(await this.pause(err.retryAfterMs));
       } else if (err.code === 'unauthorized') {
         // A 401 is a refusal only if GET / says so for this key.
         text = (await this.confirmKey(key)) ? T.pluginError(err.message) : T.badKey;
@@ -438,7 +482,7 @@ export class ObsidianApp {
     try {
       const status = await this.client.status();
       if (!status.authenticated) {
-        this.markRefused(key);
+        await this.markRefused(key);
         this.logger.warn('The plugin refused the API key');
         return false;
       }
@@ -467,7 +511,7 @@ export class ObsidianApp {
     const key = this.config.apiKey;
     const status = await this.withPlugin((client) => client.status(), { bypassRefusal });
     if (!status.authenticated) {
-      this.markRefused(key);
+      await this.markRefused(key);
       this.logger.warn('The plugin refused the API key');
       await this.report(generation, false, T.badKey);
       throw new UserError(T.badKey);
@@ -475,7 +519,7 @@ export class ObsidianApp {
     this.markAccepted(key);
     this.trustBlocked = false;
     this.lastVersion = status.version;
-    await this.report(generation, true, T.ok(status.version));
+    await this.report(generation, true, this.okText(status.version));
     return status;
   }
 
@@ -517,6 +561,14 @@ export class ObsidianApp {
     return Math.max(0, this.config.dailyCap - used);
   }
 
+  /**
+   * The time an action may have spent before its POST: the POST and a probe
+   * after it still fit in the manifest `timeout_seconds` (3 s spare).
+   */
+  postBudget() {
+    return ACTION_TIMEOUT_S * 1000 - 3_000 - 2 * this.timeoutMs;
+  }
+
   /** Writes one after the other: the cap and the line breaks stay exact. */
   exclusiveWrite(fn) {
     const run = this.writeLock.then(fn);
@@ -539,6 +591,7 @@ export class ObsidianApp {
     }
     const path = this.config.notePath;
     if (this.client && !path) return Promise.reject(new UserError(T.noNote));
+    const begun = this.monotonic();
     return this.exclusiveWrite(async () => {
       const generation = this.generation;
       const note = await this.withPlugin((client) => client.readNote(path));
@@ -547,7 +600,12 @@ export class ObsidianApp {
       if (body === null) throw new UserError(T.emptyText);
       const entry = await this.reserve();
       // Stopped, paused or refused meanwhile: nothing leaves.
-      const blocked = generation !== this.generation ? T.notSent('stopped') : this.blocker();
+      const blocked =
+        generation !== this.generation
+          ? T.notSent('stopped')
+          : this.monotonic() - begun > this.postBudget()
+            ? T.notSent('timeout')
+            : this.blocker();
       if (blocked) {
         this.unreserve(entry);
         throw new UserError(blocked);
@@ -575,7 +633,7 @@ export class ObsidianApp {
       }
       this.gladys.requestWidgetRefresh(WIDGETS.DAILY);
       this.logger.info('Text appended to the note');
-      await this.report(generation, true, T.ok(this.lastVersion));
+      await this.report(generation, true, this.okText(this.lastVersion));
       return { status: 'appended', remaining_today: this.remaining() };
     });
   }
@@ -659,6 +717,9 @@ export class ObsidianApp {
 
   /** Checks the key (even a refused one: a success lifts the refusal), the note, the daily note. */
   async testConnection() {
+    const begun = this.monotonic();
+    // The test button tries a blocked certificate again.
+    this.trustBlocked = false;
     let status;
     try {
       status = await this.check({ bypassRefusal: true });
@@ -677,6 +738,10 @@ export class ObsidianApp {
       }
     }
     let daily;
+    if (this.monotonic() - begun > this.postBudget()) {
+      // Within the manifest `timeout_seconds`: the daily note is skipped.
+      return T.testOk({ version: status.version, fp: this.ca?.fp, note, daily: T.testDaily.late });
+    }
     try {
       this.daily = undefined;
       const read = await this.readDaily(0);
@@ -684,6 +749,6 @@ export class ObsidianApp {
     } catch (err) {
       daily = T.testDaily.error(err.message);
     }
-    return T.testOk({ version: status.version, note, daily });
+    return T.testOk({ version: status.version, fp: this.ca?.fp, note, daily });
   }
 }

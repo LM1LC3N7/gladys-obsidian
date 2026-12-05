@@ -150,7 +150,8 @@ test('/data sanitizing keeps only well-formed fields; future dates are dropped',
     { appends: [wall - 1000, wall + 5000, wall - 25 * 3600_000], pause: { until: wall + 99e9 } },
     wall,
   );
-  assert.deepEqual(back.appends, [wall - 1000]);
+  // A date in the future (the wall clock went back) stays counted, as of now.
+  assert.deepEqual(back.appends, [wall - 1000, wall]);
   assert.equal(back.pauseLeft, 6 * 3600_000, 'a pause is bounded to 6 h');
 });
 

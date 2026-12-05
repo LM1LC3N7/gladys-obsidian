@@ -27,7 +27,7 @@ import { MAX_SMALL_BYTES, PLUGIN, USER_AGENT } from './constants.js';
 
 export class NetError extends Error {
   /**
-   * `code`: unreachable | timeout | tls_changed | tls_invalid | too_large | bad_answer.
+   * `code`: unreachable | timeout | tls_changed | tls_expired | tls_invalid | too_large | bad_answer.
    * `sent`: false when nothing of the request can have left (the connection
    * was never verified); true when it may have reached the plugin.
    */
@@ -87,6 +87,12 @@ function connect({ host, port, ca, deadline }) {
         return;
       }
       if (ca && !socket.authorized) {
+        // Signed by the pinned CA but out of its dates: said so, not "changed".
+        const reason = String(socket.authorizationError?.code ?? socket.authorizationError ?? '');
+        if (reason === 'CERT_HAS_EXPIRED' || reason === 'CERT_NOT_YET_VALID') {
+          fail(new NetError('tls_expired', `Certificate out of its validity dates (${reason})`));
+          return;
+        }
         fail(
           new NetError('tls_changed', `Certificate not signed by the pinned authority`, {
             seen: String(cert.fingerprint256 ?? '').toUpperCase(),

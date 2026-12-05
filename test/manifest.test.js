@@ -164,8 +164,9 @@ test('the actions, scene actions and widget are the ones the code handles', () =
   for (const action of [...manifest.actions, ...manifest.scene_actions]) {
     assert.equal(action.timeout_seconds, ACTION_TIMEOUT_S);
   }
-  // A test reads the status, a note and the daily note (redirect: two requests).
-  assert.ok(REQUEST_TIMEOUT_MS * 2 + 2_000 <= ACTION_TIMEOUT_S * 1000);
+  // The longest append: probe, identify, read, POST and the probe after a
+  // changed certificate, with two saves of /data, 3 s spare (postBudget()).
+  assert.ok(5 * REQUEST_TIMEOUT_MS + 2 * 1_000 <= (ACTION_TIMEOUT_S - 3) * 1000);
   const append = manifest.scene_actions.find((a) => a.key === SCENE_ACTIONS.APPEND);
   assert.deepEqual(
     append.outputs.map((o) => o.key),

@@ -37,8 +37,12 @@ export const ERROR_CODES = {
   METHOD_FILES_ONLY: 40510,
 };
 
-/** One exchange with the plugin (local network): connection, request, answer. */
-export const REQUEST_TIMEOUT_MS = 8_000;
+/**
+ * One exchange with the plugin (local network): connection, request, answer.
+ * Short enough for an action (probe, identify, read, POST) to fit in
+ * ACTION_TIMEOUT_S: see `postBudget()` in app.js.
+ */
+export const REQUEST_TIMEOUT_MS = 3_000;
 /** The answers read at most: a note above this is refused, cut before the end. */
 export const MAX_NOTE_BYTES = 1024 * 1024;
 /** Status, errors and the certificate authority are small. */

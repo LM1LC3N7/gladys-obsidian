@@ -40,13 +40,51 @@ const MUTANTS = [
     [H, 'leafFp === caFp || (leaf.checkIssued(ca.x509) && leaf.verify(ca.x509.publicKey))', 'true'],
   ],
   ['pin-lost-relearnt', [A, 'if (!typed && this.pinLost) {', 'if (false) {']],
-  ['typed-ignored', [A, 'if (typed && found.caFp !== typed) {', 'if (false) {']],
-  ['pin-not-saved-first', [A, 'if (!(await this.store.saveNow(SAVE_WAIT_MS))) {', 'if (false) {']],
+  [
+    'typed-ignored',
+    [A, 'if (typed && found.caFp !== typed) this.blockTrust(', 'if (false) this.blockTrust('],
+  ],
+  ['pin-not-saved-first', [A, '      if (!saved) throw new UserError(T.pinNotSaved);', '']],
+  // B1: the calls made during the save of a pin wait for it (one probe for all).
+  ['trust-not-awaited', [A, '    if (this.trusting) return this.trusting;\n', '']],
+  // B1: the CA used by the requests before its save succeeded.
+  [
+    'pin-used-before-save',
+    [
+      A,
+      '      this.pendingCa = candidate;',
+      '      this.pendingCa = candidate;\n      this.ca = candidate;',
+    ],
+  ],
+  // I1: GET / without the key must name the plugin before a pin.
+  ['service-not-checked', [A, '    await this.client.identify(found.caPem);', '']],
+  // M5: a blocked certificate is not probed again at each refresh.
+  [
+    'trust-blocked-reprobed',
+    [A, '    if (this.trustBlocked) return Promise.reject(new UserError(this.trustBlocked));', ''],
+  ],
+  // M3: an expired certificate is not "changed".
+  [
+    'expired-as-changed',
+    [H, "if (reason === 'CERT_HAS_EXPIRED' || reason === 'CERT_NOT_YET_VALID') {", 'if (false) {'],
+  ],
   // Answers.
   ['no-size-cap', [H, '            if (size > maxBytes) {', '            if (false) {']],
   [
     'redirect-anywhere',
     [O, 'if (url.origin !== new URL(origin).origin || url.search || url.hash) return null;', ''],
+  ],
+  [
+    'redirect-search',
+    [
+      O,
+      'if (url.origin !== new URL(origin).origin || url.search || url.hash) return null;',
+      'if (url.origin !== new URL(origin).origin) return null;',
+    ],
+  ],
+  [
+    'redirect-backslash',
+    [O, "if (segments.some((s) => s.includes('\\\\') || s.includes('\\0'))) return null;", ''],
   ],
   [
     'redirect-dotdot',
@@ -67,6 +105,7 @@ const MUTANTS = [
       'if (!note) return { status: "x" };',
     ],
   ],
+  ['too-long-text', [A, '    if (raw.trim().length > MAX_APPEND_CHARS) {\n', '    if (false) {\n']],
   // Key.
   ['refusal-ignored', [A, 'if (!bypassRefusal && this.isRefused()) return T.badKey;', '']],
   [
@@ -90,6 +129,22 @@ const MUTANTS = [
     [A, 'if (!this.trustBlocked && !this.isRefused()) {', 'if (!this.trustBlocked) {'],
   ],
   // Pause.
+  [
+    'pause-saved-later',
+    [
+      A,
+      '      this.pauseWall = this.wallNow() + length;\n      await this.store.saveNow(SAVE_WAIT_MS);',
+      '      this.pauseWall = this.wallNow() + length;\n      this.save();',
+    ],
+  ],
+  [
+    'refusal-saved-later',
+    [
+      A,
+      '    this.daily = undefined;\n    await this.store.saveNow(SAVE_WAIT_MS);',
+      '    this.daily = undefined;\n    this.save();',
+    ],
+  ],
   ['pause-ignored', [A, 'if (paused > 0) return T.paused(paused);', '']],
   [
     'pause-not-kept',
@@ -105,7 +160,7 @@ const MUTANTS = [
     'cap-not-restored',
     [
       D,
-      'const appends = state.appends.filter((at) => wall - at >= 0 && wall - at < DAY);',
+      'const appends = state.appends.filter((at) => wall - at < DAY).map((at) => Math.min(at, wall));',
       'const appends = [];',
     ],
   ],
@@ -124,6 +179,50 @@ const MUTANTS = [
       'const saved = !distrust && (await this.store.saveNow(SAVE_WAIT_MS));',
       'const saved = await this.store.saveNow(SAVE_WAIT_MS);',
     ],
+  ],
+  [
+    'future-appends-dropped',
+    [
+      D,
+      'const appends = state.appends.filter((at) => wall - at < DAY).map((at) => Math.min(at, wall));',
+      'const appends = state.appends.filter((at) => wall - at >= 0 && wall - at < DAY);',
+    ],
+  ],
+  // I3: /data unreadable, a typed fingerprint: the backup budget, not a refusal.
+  [
+    'unreadable-blocks-all',
+    [
+      A,
+      'if (!this.store.loaded && !this.config.fingerprint) return T.waitingData;',
+      'if (!this.store.loaded) return T.waitingData;',
+    ],
+  ],
+  ['load-drops-unsaved', [A, '      ...unsaved,\n', '']],
+  // I2: stopped (or reconfigured) between the reservation and the POST.
+  [
+    'stopped-not-checked',
+    [
+      A,
+      "          ? T.notSent('stopped')\n          : this.monotonic()",
+      '          ? undefined\n          : this.monotonic()',
+    ],
+  ],
+  [
+    'unreserve-on-stop',
+    [
+      A,
+      '      if (blocked) {\n        this.unreserve(entry);\n        throw new UserError(blocked);',
+      '      if (blocked) {\n        throw new UserError(blocked);',
+    ],
+  ],
+  [
+    'no-exclusive-write',
+    [A, 'const run = this.writeLock.then(fn);', 'const run = Promise.resolve().then(fn);'],
+  ],
+  // M4: the scene stays within its timeout.
+  [
+    'post-budget-ignored',
+    [A, '          : this.monotonic() - begun > this.postBudget()\n', '          : false\n'],
   ],
   [
     'not-sent-counted',

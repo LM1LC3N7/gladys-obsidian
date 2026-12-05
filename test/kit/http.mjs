@@ -83,10 +83,14 @@ async function start(create, options, scheme, cert) {
     },
     async close() {
       abort.abort();
+      // Every socket, even one still in its TLS handshake (closeAllConnections
+      // only knows the HTTP ones): a close never waits on a client.
       server.closeAllConnections();
+      for (const socket of sockets) socket.destroy();
       await closed(server);
     },
   };
+  const sockets = new Set();
 
   const handle = async (req, res) => {
     const chunks = [];
@@ -134,6 +138,10 @@ async function start(create, options, scheme, cert) {
     });
   });
   server.on('clientError', (err, socket) => socket.destroy());
+  server.on('connection', (socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+  });
   srv.port = await listen(server, options.port);
   srv.url = `${scheme}://${HOST}:${srv.port}`;
   return srv;

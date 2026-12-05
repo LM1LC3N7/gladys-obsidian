@@ -45,7 +45,7 @@ const pem = (der) =>
  * `ca: true` adds a critical basicConstraints CA:TRUE (a certificate
  * authority, as the Obsidian plugin generates since its CA/leaf split).
  */
-function build({ cn, issuer, ca = false }) {
+function build({ cn, issuer, ca = false, notAfter = '491231235959Z' }) {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const algorithm = seq(oid('1.2.840.113549.1.1.11'), Buffer.from([0x05, 0x00]));
   const serial = randomBytes(8);
@@ -69,7 +69,7 @@ function build({ cn, issuer, ca = false }) {
     tlv(0x02, serial),
     algorithm,
     name(issuer?.cn ?? cn),
-    seq(time('250101000000Z'), time('491231235959Z')),
+    seq(time('250101000000Z'), time(notAfter)),
     name(cn),
     publicKey.export({ type: 'spki', format: 'der' }),
     ...extensions,
@@ -97,9 +97,9 @@ export function selfSigned(cn = 'device') {
  * what a TLS server presents ({ key, cert: leaf + CA chain });
  * `ca.cert` is what the plugin serves at /obsidian-local-rest-api.crt.
  */
-export function caChain(cn = 'Obsidian Local REST API') {
+export function caChain(cn = 'Obsidian Local REST API', { leafNotAfter } = {}) {
   const ca = build({ cn: `${cn} CA`, ca: true });
-  const leaf = build({ cn, issuer: ca });
+  const leaf = build({ cn, issuer: ca, notAfter: leafNotAfter });
   return {
     ca: { cert: ca.cert, fingerprint256: ca.fingerprint256 },
     leaf: { cert: leaf.cert, fingerprint256: leaf.fingerprint256 },
@@ -121,6 +121,10 @@ export const certs = {
   /** The plugin's material: a CA and the leaf it signed. */
   get plugin() {
     return (cache.plugin ??= caChain());
+  },
+  /** A CA whose leaf expired (2025-06-01). */
+  get expiredPlugin() {
+    return (cache.expiredPlugin ??= caChain('Expired', { leafNotAfter: '250601000000Z' }));
   },
   /** Another installation (the certificate regenerated, or another PC). */
   get otherPlugin() {
