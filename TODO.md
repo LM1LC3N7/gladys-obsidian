@@ -28,6 +28,8 @@
   "Certificate fingerprint" field, filled first, accepts nothing else.
 - `timeout-minutes` on the jobs of build.yml, release.yml and github-release.yml (only ci.yml has it).
 
+- Review r2 minors (`_lots/lot29/reviews/obsidian-r2.md`): M1 two-step pinning (see docs); M2 test each of the guards that back each other up; M3 a call right after a config change waits for the old pinning and fails once; M4 `timeout-minutes` is only in ci.yml.
+
 ## Ideas
 
 - A "search" scene action (`POST /search/simple/`), read-only.
